@@ -1,0 +1,11 @@
+{
+  "base_url": "http://172.27.96.1:8090",
+  "total_docs": 67,
+  "by_source": {
+    "game": 12,
+    "news": 22,
+    "guide": 16,
+    "post": 17
+  },
+  "total_chars": 10149
+}
