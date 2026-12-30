@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from rag import answer_question, stream_answer
 from agent import run_agent
 from settings import BASE_DIR
+from memory import load_history, rewrite_query, save_turn
 
 logger = logging.getLogger("xingyou-ai")
 
@@ -59,6 +60,7 @@ class ChatRequest(BaseModel):
     query: str = Field(min_length=1, max_length=500)
     game_name: str | None = None
     top_k: int = Field(default=4, ge=1, le=8)
+    conversation_id: str | None = Field(default=None, max_length=64)
 
 
 class FeedbackRequest(BaseModel):
@@ -77,7 +79,13 @@ async def health():
 @app.post("/api/chat")
 async def api_chat(req: ChatRequest, _: None = Depends(check_rate_limit)):
     try:
-        return await answer_question(req.query, req.game_name, req.top_k)
+        history = load_history(req.conversation_id)
+        effective_query = await rewrite_query(req.query, history)
+        result = await answer_question(effective_query, req.game_name, req.top_k)
+        if req.conversation_id:
+            save_turn(req.conversation_id, "user", req.query)
+            save_turn(req.conversation_id, "assistant", result["answer"])
+        return result
     except Exception:
         logger.exception("chat failed")
         raise HTTPException(status_code=502, detail=FRIENDLY_ERROR)
@@ -85,10 +93,19 @@ async def api_chat(req: ChatRequest, _: None = Depends(check_rate_limit)):
 
 @app.post("/api/chat/stream")
 async def api_chat_stream(req: ChatRequest, _: None = Depends(check_rate_limit)):
+    history = load_history(req.conversation_id)
+    effective_query = await rewrite_query(req.query, history)
+
     async def gen():
+        parts = []
         try:
-            async for event, data in stream_answer(req.query, req.game_name, req.top_k):
+            async for event, data in stream_answer(effective_query, req.game_name, req.top_k):
+                if event == "delta":
+                    parts.append(data.get("delta", ""))
                 yield f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+            if req.conversation_id and parts:
+                save_turn(req.conversation_id, "user", req.query)
+                save_turn(req.conversation_id, "assistant", "".join(parts))
         except Exception:
             logger.exception("stream chat failed")
             payload = json.dumps({"error": FRIENDLY_ERROR}, ensure_ascii=False)
