@@ -96,6 +96,28 @@ uv run uvicorn app:app --reload --host 0.0.0.0 --port 8001
 
 启动后直接访问 `http://127.0.0.1:8090`，右下角出现“问小星”浮窗即可使用（前端请求经 Spring Boot `/api/ai/**` 转发到本服务）。
 
+## Docker 运行（可选）
+
+不依赖本机 Python/uv 环境，用 Docker 一键启动（需已安装 Docker 与 Docker Compose 插件）：
+
+```bash
+cd ~/ai-lab/xingyou-ai
+
+# 从本机 uv 切换到 Docker 前，先停掉占用 8001 的旧进程
+pkill -f "uvicorn app:app" || true
+
+docker compose up -d --build   # 构建镜像并后台启动，映射 127.0.0.1:8001
+docker compose ps              # 查看状态（应显示 healthy）
+docker compose logs -f         # 查看日志
+docker compose down            # 停止并移除容器
+```
+
+说明：
+- `.env` 通过 `env_file` 注入容器，不会打进镜像；`data/` 以卷挂载复用本机 Chroma 索引、会话库与反馈文件（若 `data/chroma` 不存在，先在本机执行一次 `uv run python build_index.py`）。
+- 容器以 `1000:1000` 运行，与 WSL 中 `kami` 用户一致，挂载目录写出的文件不会变成 root 所有。
+- 基础镜像走 `/etc/docker/daemon.json` 的镜像加速，Python 依赖走 `uv.lock` 中锁定的阿里云 PyPI 镜像。
+- 健康检查请求 `http://127.0.0.1:8001/health`，容器启动约 10–20 秒后变为 `healthy`。
+
 ## API
 
 | 方法 | 路径 | 说明 |
